@@ -31,6 +31,7 @@ THE SOFTWARE.
  * handled by the default VGA miniport.
  */
 
+#include <ntddk.h>
 #include <miniport.h>
 #include <ntddvdeo.h>
 #include <video.h>
@@ -51,6 +52,10 @@ typedef enum {
     CHANNEL_BLUE
 } COLOR_CHANNEL;
 
+VP_STATUS HwVidFindAdapter( PVOID HwDevExt, PVOID HwContext, PWSTR ArgumentString,
+                            PVIDEO_PORT_CONFIG_INFO ConfigInfo, PUCHAR Again );
+BOOLEAN HwVidInitialize( PVOID HwDevExt );
+BOOLEAN HwVidStartIO( PVOID HwDevExt, PVIDEO_REQUEST_PACKET ReqPkt );
 
 #if defined( ALLOC_PRAGMA )
 #pragma alloc_text( PAGE, DriverEntry )
