@@ -31,10 +31,11 @@ THE SOFTWARE.
  * handled by the default VGA miniport.
  */
 
-#include <ntddk.h>
 #include <miniport.h>
 #include <ntddvdeo.h>
 #include <video.h>
+#include <devioctl.h>
+#include <ntstatus.h>
 #include <stddef.h>
 
 #include "videomp.h"
@@ -189,7 +190,7 @@ VP_STATUS HwVidFindAdapter( PVOID HwDevExt, PVOID HwContext, PWSTR ArgumentStrin
      * and claim other, non-conflicting ports.
      */
     if( PortVersion < VP_VER_W2K )
-        accessRanges[0].RangeStart = RtlConvertUlongToLargeInteger( 0x1CC );
+        accessRanges[0].RangeStart.QuadPart = 0x1CC;
 
     /* Check for a conflict in case someone else claimed our resources. */
     status = VideoPortVerifyAccessRanges( HwDevExt, NUM_ACCESS_RANGES, accessRanges );
