@@ -92,7 +92,7 @@ v_mode          *mode_list[] = {
 /* Write a single value to an indexed register at a specified
  * index. Suitable for the CRTC or graphics controller.
  */
-inline void vid_wridx( void *cx, int idx_reg, int idx, v_byte data )
+static void vid_wridx( void *cx, int idx_reg, int idx, v_byte data )
 {
     vid_outw( cx, idx_reg, idx | (data << 8) );
 }

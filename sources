@@ -1,0 +1,15 @@
+TARGETNAME=boxvideo
+TARGETPATH=obj
+TARGETTYPE=MINIPORT
+
+TARGETLIBS=$(DDK_LIB_PATH)\videoprt.lib
+INCLUDES=$(DDK_INC_PATH)
+
+LINKER_FLAGS=$(LINKER_FLAGS) /BASE:0x10000 /SUBSYSTEM:NATIVE,1.0 /OSVERSION:1.0 /VERSION:1.0 /STACK:0x100000 /HEAP:0x100000 /RELEASE
+
+SOURCES=boxv.c \
+        boxv_io.c \
+        boxvmtab.c \
+        videomp.c \
+        vidmpdat.c \
+        videomp.rc
