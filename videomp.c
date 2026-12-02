@@ -122,6 +122,8 @@ static VP_STATUS vmpReadResizeModeCallback( PVOID HwDevExt, PVOID Context,
 {
     BOXV_RESIZE_MODE  *resizeMode = Context;
 
+    UNREFERENCED_PARAMETER( HwDevExt );
+
     if( ValueLength != sizeof( BOXV_RESIZE_MODE ) )
         return( ERROR_INVALID_PARAMETER );
 

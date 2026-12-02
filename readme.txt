@@ -6,6 +6,12 @@
 VirtualBox hypervisor. It may also work with bochs and qemu, but this has not
 been tested; small changes to the source code may be required.
 
+ An optional resize bridge is provided for 32-bit Windows XP, Server 2003, and
+Windows 7. It receives VirtualBox VMMDev display-change requests without
+requiring Guest Additions, publishes the requested mode to this miniport, and
+asks Windows to change the display mode. Windows versions after Windows 7 and
+64-bit guests are not supported by this bridge.
+
 
  Supported Windows Versions
 
@@ -38,6 +44,34 @@ miniport interface.
  The miniport only provides minimal mode setting and palette access interface
 since the virtual hardware does not support hardware cursors etc. All drawing
 is left to framebuf.dll, the default Windows NT framebuffer display driver.
+
+ Automatic resizing requires all three components: this video miniport, the
+optional `resize-driver` VMMDev PnP driver, and `resize-helper.exe`. The VMMDev
+driver binds to the separate `PCI\VEN_80EE&DEV_CAFE` device; it does not claim
+the video adapter's resources. Install `resize-driver\vmmdev.inf` and its
+driver, then build and run the helper in the interactive desktop session with
+administrative rights. The helper needs permission to write the `vidmini`
+service's `Device0` registry key. Keep it running while using the VM.
+
+ The bridge uses VirtualBox's VMMDev request interface and polls for the
+primary display's latest requested mode. It is intended to be the VMMDev
+device's driver when Guest Additions are not installed; do not bind it at the
+same time as `VBoxGuest.sys`. Display requests are rejected if the framebuffer
+cannot hold them, the requested color depth is unsupported, or the host does
+not advertise unrestricted horizontal widths. On VirtualBox versions without
+the any-width capability, widths must be divisible by 8 and therefore cannot
+always match the host window exactly.
+
+ Build the VMMDev bridge from the WDK 7.1 x86 Build Environment by changing to
+`resize-driver` and running `build -cZ`. Build the user-mode helper with an x86
+Windows SDK/Visual C compiler, for example:
+
+`cl /W4 /O2 resize-helper.c /link user32.lib advapi32.lib`
+
+ The VMMDev protocol and XPDM mode-list refresh behavior have not been tested
+on the supported guest versions in this environment. Validate installation,
+mode enumeration, and live resizing in an XP, Server 2003, or Windows 7 x86 VM
+before relying on the bridge.
 
  Please refer to the Windows NT DDK for documentation on the video miniport
 interface.
