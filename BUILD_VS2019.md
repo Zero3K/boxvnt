@@ -22,7 +22,7 @@ The output will be `boxvideo.sys` in the Debug or Release directory.
 - **Debug**: Includes debug information and symbols for debugging
 - **Release**: Optimized build for production use
 
-Both configurations target Windows XP and later (x86 32-bit).
+Both configurations target Windows 7 and later (x86 32-bit), the oldest target supported by the Windows 10 WDK. Use the original Open Watcom build for compatibility with earlier Windows versions.
 
 ## Notes
 
