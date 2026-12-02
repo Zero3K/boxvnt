@@ -33,6 +33,8 @@ THE SOFTWARE.
 #define VP_VER_W2K      0x050000
 #define VP_VER_XP       0x050100
 
+#include "resize_mode.h"
+
 /* Video mode description structure */
 typedef struct {
     USHORT              HorzRes;                /* Horizontal resolution */
@@ -48,11 +50,15 @@ typedef struct {
     PHYSICAL_ADDRESS    PhysicalFrameAddress;   /* Physical FB address */
     ULONG               FramebufLen;            /* Framebuffer length */
     ULONG               CurrentModeNumber;      /* Current mode index */
+    USHORT              CurrentHorzRes;
+    USHORT              CurrentVertRes;
+    UCHAR               CurrentBpp;
     ULONG               NumValidModes;          /* Number of valid modes */
     ULONG               NumMonitors;            /* Number of attached monitors */
     PUCHAR              IOAddrVGA;              /* VGA I/O ports mapping */
     ULONG               ulSlot;                 /* PCI slot the adapter is in. */
     ULONG               PortVersion;            /* Video Port version */
+    BOOLEAN             AnyX;                   /* Adapter accepts arbitrary widths */
 } HW_DEV_EXT, *PHW_DEV_EXT;
 
 /* Variables defined in vidmpdat.c */
