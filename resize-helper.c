@@ -4,6 +4,11 @@
 #include <stdio.h>
 #include "resize_protocol.h"
 
+#ifdef _MSC_VER
+#pragma comment(lib, "user32.lib")
+#pragma comment(lib, "advapi32.lib")
+#endif
+
 #define RESIZE_DRIVER_PATH L"\\\\.\\BoxVmmDev"
 #define RESIZE_REGISTRY_KEY L"SYSTEM\\CurrentControlSet\\Services\\vidmini\\Device0"
 #define RESIZE_POLL_MS 500

@@ -66,7 +66,7 @@ always match the host window exactly.
 `resize-driver` and running `build -cZ`. Build the user-mode helper with an x86
 Windows SDK/Visual C compiler, for example:
 
-`cl /W4 /O2 resize-helper.c /link user32.lib advapi32.lib`
+`cl /W4 /O2 resize-helper.c` (the required libraries are linked automatically)
 
  The VMMDev protocol and XPDM mode-list refresh behavior have not been tested
 on the supported guest versions in this environment. Validate installation,
