@@ -35,7 +35,6 @@ THE SOFTWARE.
 #include <ntddvdeo.h>
 #include <video.h>
 #include <devioctl.h>
-#include <ntstatus.h>
 #include <stddef.h>
 
 #include "videomp.h"
@@ -45,6 +44,7 @@ THE SOFTWARE.
 
 /* Number of PCI access ranges. */
 #define NUM_PCI_RANGES      3
+#define STATUS_REVISION_MISMATCH ((VP_STATUS)0xC0000059L)
 
 /* RGB color channel constants. */
 typedef enum {
