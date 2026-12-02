@@ -86,7 +86,7 @@ HKR,, VgaCompatible,           %REG_DWORD%,    0
 1 = %DiskId%,,,""
 
 [SourceDisksFiles]
-vidmini.sys  = 1
+boxvideo.sys = 1
 ; framebuf.dll = 1   ; already preinstalled by NT, no need to copy
 
 

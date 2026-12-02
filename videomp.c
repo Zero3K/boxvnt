@@ -34,28 +34,17 @@ THE SOFTWARE.
 #include <miniport.h>
 #include <ntddvdeo.h>
 #include <video.h>
+#include <devioctl.h>
 #include <stddef.h>
 
 #include "videomp.h"
 #include "boxv.h"
 
-/* Accommodate incomplete DDK headers shipped with Open Watcom 1.9. */
-#ifndef SIZE_OF_NT4_VIDEO_HW_INITIALIZATION_DATA
-
-#define SIZE_OF_NT4_VIDEO_HW_INITIALIZATION_DATA    FIELD_OFFSET( VIDEO_HW_INITIALIZATION_DATA, HwStartDma )
-#define SIZE_OF_W2K_VIDEO_HW_INITIALIZATION_DATA    FIELD_OFFSET( VIDEO_HW_INITIALIZATION_DATA, Reserved )
-#define SIZE_OF_WXP_VIDEO_HW_INITIALIZATION_DATA    (SIZE_OF_W2K_VIDEO_HW_INITIALIZATION_DATA + sizeof( ULONG ))
-
-#include <winerror.h>   /* This should really be dderror.h... */
-
-#else
-
 #include <dderror.h>
-
-#endif
 
 /* Number of PCI access ranges. */
 #define NUM_PCI_RANGES      3
+#define STATUS_REVISION_MISMATCH ((VP_STATUS)0xC0000059L)
 
 /* RGB color channel constants. */
 typedef enum {
@@ -64,6 +53,10 @@ typedef enum {
     CHANNEL_BLUE
 } COLOR_CHANNEL;
 
+VP_STATUS HwVidFindAdapter( PVOID HwDevExt, PVOID HwContext, PWSTR ArgumentString,
+                            PVIDEO_PORT_CONFIG_INFO ConfigInfo, PUCHAR Again );
+BOOLEAN HwVidInitialize( PVOID HwDevExt );
+BOOLEAN HwVidStartIO( PVOID HwDevExt, PVIDEO_REQUEST_PACKET ReqPkt );
 
 #if defined( ALLOC_PRAGMA )
 #pragma alloc_text( PAGE, DriverEntry )
@@ -197,7 +190,7 @@ VP_STATUS HwVidFindAdapter( PVOID HwDevExt, PVOID HwContext, PWSTR ArgumentStrin
      * and claim other, non-conflicting ports.
      */
     if( PortVersion < VP_VER_W2K )
-        accessRanges[0].RangeStart = RtlConvertUlongToLargeInteger( 0x1CC );
+        accessRanges[0].RangeStart.QuadPart = 0x1CC;
 
     /* Check for a conflict in case someone else claimed our resources. */
     status = VideoPortVerifyAccessRanges( HwDevExt, NUM_ACCESS_RANGES, accessRanges );

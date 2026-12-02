@@ -45,9 +45,10 @@ interface.
 
  Building
 
- The miniport is designed to be built with Open Watcom C/C++ 1.9 or later.
-Windows has been tested as a build host, but it is likely that other host
-platforms can be used with minor changes.
+ The miniport is designed to be built with the Windows Driver Kit (WDK)
+version 7.1.0. Open the WDK 7.1 x86 Build Environment, change to the source
+directory, and run `build -cZ`. The driver is written for x86 and the resulting
+`boxvideo.sys` is placed in the WDK object directory.
 
 
  Licensing
