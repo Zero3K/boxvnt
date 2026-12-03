@@ -3,6 +3,8 @@
 
 #define VMMDEV_PORT_OFF_REQUEST 0
 #define VMMDEV_REQ_HEADER_VERSION 0x00010001
+#define VMMDEV_REQ_REPORT_GUEST_INFO 50
+#define VMMDEV_INTERFACE_VERSION 0x00010004
 #define VMMDEV_REQ_GET_DISPLAY_CHANGE 51
 #define VMMDEV_REQ_GET_DISPLAY_CHANGE2 54
 #define VMMDEV_REQ_REPORT_GUEST_CAPABILITIES 55
@@ -38,6 +40,12 @@ typedef struct {
     VMMDEV_REQUEST_HEADER Header;
     ULONG Capabilities;
 } VMMDEV_REPORT_CAPABILITIES;
+
+typedef struct {
+    VMMDEV_REQUEST_HEADER Header;
+    ULONG InterfaceVersion;
+    ULONG OsType;
+} VMMDEV_REPORT_GUEST_INFO;
 
 typedef struct {
     PDEVICE_OBJECT LowerDevice;
@@ -108,6 +116,7 @@ static NTSTATUS VmmStartDevice(PVMMDEV_DEVICE_EXTENSION Extension,
     ULONG listIndex, resourceIndex;
     PHYSICAL_ADDRESS lowest, highest, boundary;
     VMMDEV_REPORT_CAPABILITIES *capabilities;
+    VMMDEV_REPORT_GUEST_INFO *guestInfo;
     PHYSICAL_ADDRESS physical;
 
     if (Resources == NULL)
@@ -145,6 +154,25 @@ static NTSTATUS VmmStartDevice(PVMMDEV_DEVICE_EXTENSION Extension,
         Extension->PortBase = 0;
         ExReleaseFastMutex(&Extension->RequestLock);
         return STATUS_INSUFFICIENT_RESOURCES;
+    }
+
+    /* VMMDev refuses all other requests until the guest reports its info. */
+    RtlZeroMemory(Extension->RequestBuffer, sizeof(*guestInfo));
+    guestInfo = (VMMDEV_REPORT_GUEST_INFO *)Extension->RequestBuffer;
+    guestInfo->Header.Size = sizeof(*guestInfo);
+    guestInfo->Header.Version = VMMDEV_REQ_HEADER_VERSION;
+    guestInfo->Header.RequestType = VMMDEV_REQ_REPORT_GUEST_INFO;
+    guestInfo->Header.Rc = -1;
+    guestInfo->InterfaceVersion = VMMDEV_INTERFACE_VERSION;
+    guestInfo->OsType = 0;
+    physical = MmGetPhysicalAddress(Extension->RequestBuffer);
+    WRITE_PORT_ULONG((PULONG)Extension->PortBase, physical.LowPart);
+    if (guestInfo->Header.Rc != 0) {
+        MmFreeContiguousMemory(Extension->RequestBuffer);
+        Extension->RequestBuffer = NULL;
+        Extension->PortBase = 0;
+        ExReleaseFastMutex(&Extension->RequestLock);
+        return STATUS_NOT_SUPPORTED;
     }
 
     RtlZeroMemory(Extension->RequestBuffer, sizeof(*capabilities));
