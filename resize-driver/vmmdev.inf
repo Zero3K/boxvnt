@@ -1,0 +1,43 @@
+[Version]
+Signature="$WINDOWS NT$"
+Class=System
+ClassGuid={4D36E97D-E325-11CE-BFC1-08002BE10318}
+Provider=%Provider%
+DriverVer=12/02/2026,1.0.0.0
+
+[Manufacturer]
+%Provider%=Models,NTx86
+
+[Models.NTx86]
+%DeviceDesc%=Install,PCI\VEN_80EE&DEV_CAFE
+
+[DestinationDirs]
+DriverFiles=12
+
+[Install]
+CopyFiles=DriverFiles
+
+[DriverFiles]
+BoxVmmDev.sys
+
+[Install.Services]
+AddService=BoxVmmDev,0x00000002,ServiceInstall
+
+[ServiceInstall]
+DisplayName=%ServiceDesc%
+ServiceType=1
+StartType=3
+ErrorControl=1
+ServiceBinary=%12%\BoxVmmDev.sys
+
+[SourceDisksNames.x86]
+1=%DiskName%,,,
+
+[SourceDisksFiles]
+BoxVmmDev.sys=1
+
+[Strings]
+Provider="boxvnt"
+DeviceDesc="VirtualBox VMMDev resize bridge"
+ServiceDesc="VirtualBox VMMDev resize bridge"
+DiskName="boxvnt resize bridge installation disk"

@@ -83,7 +83,7 @@ static ULONG vmpPitchByBpp( ULONG Length, UCHAR Bpp )
         ulPitch = Length * 2;
         break;
     case 24:
-        ulPitch = Length * 3;
+        ulPitch = (Length * 3 + 3) & ~3;
         break;
     case 32:
         ulPitch = Length * 4;
@@ -115,6 +115,57 @@ static void vmpValidateMode( PVIDEOMP_MODE Mode, ULONG FramebufLen )
         /* Passed all checks, mode is valid. */
         Mode->bValid = TRUE;
     } while( 0 );
+}
+
+static VP_STATUS vmpReadResizeModeCallback( PVOID HwDevExt, PVOID Context,
+                                            PWSTR ValueName, PVOID ValueData,
+                                            ULONG ValueLength )
+{
+    BOXV_RESIZE_MODE  *resizeMode = Context;
+
+    UNREFERENCED_PARAMETER( HwDevExt );
+    UNREFERENCED_PARAMETER( ValueName );
+
+    if( ValueLength != sizeof( BOXV_RESIZE_MODE ) )
+        return( ERROR_INVALID_PARAMETER );
+
+    VideoPortMoveMemory( resizeMode, ValueData, sizeof( BOXV_RESIZE_MODE ) );
+    return( NO_ERROR );
+}
+
+/* Read and validate the mode published by the resize helper. */
+static BOOLEAN vmpGetResizeMode( PHW_DEV_EXT HwDevExt, PVIDEOMP_MODE Mode,
+                                 ULONG *Generation )
+{
+    BOXV_RESIZE_MODE  resizeMode;
+    ULONG             ulPitch;
+
+    VideoPortZeroMemory( &resizeMode, sizeof( resizeMode ) );
+    if( VideoPortGetRegistryParameters( HwDevExt, BOXV_RESIZE_MODE_VALUE, FALSE,
+                                        vmpReadResizeModeCallback, &resizeMode ) != NO_ERROR )
+        return( FALSE );
+
+    if( resizeMode.Magic != BOXV_RESIZE_MODE_MAGIC ||
+        resizeMode.Version != BOXV_RESIZE_MODE_VERSION ||
+        resizeMode.Width == 0 || resizeMode.Height == 0 ||
+        resizeMode.Width > 16384 || resizeMode.Height > 16384 ||
+        resizeMode.Width > 0xFFFF || resizeMode.Height > 0xFFFF ||
+        (resizeMode.BitsPerPixel != 8 && resizeMode.BitsPerPixel != 15 &&
+         resizeMode.BitsPerPixel != 16 && resizeMode.BitsPerPixel != 24 &&
+         resizeMode.BitsPerPixel != 32) ||
+        (!HwDevExt->AnyX && (resizeMode.Width % 8)) )
+        return( FALSE );
+
+    ulPitch = vmpPitchByBpp( resizeMode.Width, resizeMode.BitsPerPixel );
+    if( !ulPitch || resizeMode.Height > HwDevExt->FramebufLen / ulPitch )
+        return( FALSE );
+
+    Mode->HorzRes = (USHORT)resizeMode.Width;
+    Mode->VertRes = (USHORT)resizeMode.Height;
+    Mode->Bpp = (UCHAR)resizeMode.BitsPerPixel;
+    Mode->bValid = TRUE;
+    *Generation = resizeMode.Generation;
+    return( TRUE );
 }
 
 /* Determine whether the supported adapter is present. Note that this
@@ -252,7 +303,11 @@ VP_STATUS HwVidFindAdapter( PVOID HwDevExt, PVOID HwContext, PWSTR ArgumentStrin
 
     /* Set up mode information. */
     pExt->CurrentModeNumber = 0;
+    pExt->CurrentHorzRes = VideoModes[0].HorzRes;
+    pExt->CurrentVertRes = VideoModes[0].VertRes;
+    pExt->CurrentBpp = VideoModes[0].Bpp;
     pExt->NumValidModes     = 0;
+    pExt->AnyX = BOXV_anyx( pExt ) ? TRUE : FALSE;
 
     for( i = 0; i < ulAllModes; ++i ) {
         vmpValidateMode( &VideoModes[i], pExt->FramebufLen );
@@ -393,6 +448,9 @@ BOOLEAN HwVidStartIO( PVOID HwDevExt, PVIDEO_REQUEST_PACKET ReqPkt )
     ULONG                               modeNumber;
     ULONG                               ulLen;
     ULONG                               i;
+    VIDEOMP_MODE                        resizeMode;
+    ULONG                               resizeGeneration;
+    BOOLEAN                             haveResizeMode;
 
     VideoDebugPrint( (2, "videomp: HwVidStartIO: ") );
 
@@ -406,17 +464,20 @@ BOOLEAN HwVidStartIO( PVOID HwDevExt, PVIDEO_REQUEST_PACKET ReqPkt )
         if( ReqPkt->OutputBufferLength < sizeof( VIDEO_NUM_MODES ) ) {
             status = ERROR_INSUFFICIENT_BUFFER;
         } else {
+            haveResizeMode = vmpGetResizeMode( pExt, &resizeMode, &resizeGeneration );
             ReqPkt->StatusBlock->Information = sizeof( VIDEO_NUM_MODES );
             numModes = (PVIDEO_NUM_MODES)ReqPkt->OutputBuffer;
             numModes->ModeInformationLength = sizeof( VIDEO_MODE_INFORMATION );
-            numModes->NumModes = pExt->NumValidModes;
+            numModes->NumModes = pExt->NumValidModes + (haveResizeMode ? 1 : 0);
         }
         break;
     }
 
     case IOCTL_VIDEO_QUERY_AVAIL_MODES:
         VideoDebugPrint( (2, "QUERY_AVAIL_MODES\n") );
-        ulLen = pExt->NumValidModes * sizeof( VIDEO_MODE_INFORMATION );
+        haveResizeMode = vmpGetResizeMode( pExt, &resizeMode, &resizeGeneration );
+        ulLen = (pExt->NumValidModes + (haveResizeMode ? 1 : 0)) *
+                sizeof( VIDEO_MODE_INFORMATION );
         if( ReqPkt->OutputBufferLength < ulLen ) {
             status = ERROR_INSUFFICIENT_BUFFER;
         } else {
@@ -431,6 +492,11 @@ BOOLEAN HwVidStartIO( PVOID HwDevExt, PVIDEO_REQUEST_PACKET ReqPkt )
                     modeInfo++;
                 }
             }
+            if( haveResizeMode ) {
+                vmpFillModeInfo( modeInfo, resizeMode.HorzRes,
+                                 resizeMode.VertRes, resizeMode.Bpp );
+                modeInfo->ModeIndex = ulAllModes + (resizeGeneration & 1);
+            }
         }
         break;
 
@@ -442,9 +508,9 @@ BOOLEAN HwVidStartIO( PVOID HwDevExt, PVIDEO_REQUEST_PACKET ReqPkt )
             ReqPkt->StatusBlock->Information = sizeof( VIDEO_MODE_INFORMATION );
             modeInfo  = ReqPkt->OutputBuffer;
             vmpFillModeInfo( modeInfo,
-                             VideoModes[pExt->CurrentModeNumber].HorzRes,
-                             VideoModes[pExt->CurrentModeNumber].VertRes,
-                             VideoModes[pExt->CurrentModeNumber].Bpp );
+                             pExt->CurrentHorzRes,
+                             pExt->CurrentVertRes,
+                             pExt->CurrentBpp );
             modeInfo->ModeIndex = pExt->CurrentModeNumber; //VideoModes[pExt->CurrentModeNumber].modeInformation.ModeIndex;
         }
 
@@ -454,18 +520,41 @@ BOOLEAN HwVidStartIO( PVOID HwDevExt, PVIDEO_REQUEST_PACKET ReqPkt )
         VideoDebugPrint( (2, "SET_CURRENT_MODE\n") );
 
         /* Ensure the mode is valid. */
+        if( ReqPkt->InputBufferLength < sizeof( VIDEO_MODE ) ) {
+            status = ERROR_INSUFFICIENT_BUFFER;
+            break;
+        }
+
         modeNumber = ((PVIDEO_MODE)(ReqPkt->InputBuffer))->RequestedMode;
 
-        if( (modeNumber > ulAllModes) || (!VideoModes[modeNumber].bValid) ) {
+        if( modeNumber < ulAllModes && VideoModes[modeNumber].bValid ) {
+            resizeMode.HorzRes = VideoModes[modeNumber].HorzRes;
+            resizeMode.VertRes = VideoModes[modeNumber].VertRes;
+            resizeMode.Bpp = VideoModes[modeNumber].Bpp;
+            resizeMode.bValid = TRUE;
+        } else if( modeNumber == ulAllModes || modeNumber == ulAllModes + 1 ) {
+            haveResizeMode = vmpGetResizeMode( pExt, &resizeMode, &resizeGeneration );
+            if( !haveResizeMode ||
+                modeNumber != ulAllModes + (resizeGeneration & 1) ) {
+                status = ERROR_INVALID_PARAMETER;
+                break;
+            }
+        } else {
             status = ERROR_INVALID_PARAMETER;
             break;
         }
 
-        BOXV_ext_mode_set( pExt, VideoModes[modeNumber].HorzRes,
-                           VideoModes[modeNumber].VertRes, VideoModes[modeNumber].Bpp,
-                           VideoModes[modeNumber].HorzRes, VideoModes[modeNumber].VertRes );
+        if( BOXV_ext_mode_set( pExt, resizeMode.HorzRes, resizeMode.VertRes,
+                               resizeMode.Bpp, resizeMode.HorzRes,
+                               resizeMode.VertRes ) ) {
+            status = ERROR_INVALID_PARAMETER;
+            break;
+        }
 
         pExt->CurrentModeNumber = modeNumber;
+        pExt->CurrentHorzRes = resizeMode.HorzRes;
+        pExt->CurrentVertRes = resizeMode.VertRes;
+        pExt->CurrentBpp = resizeMode.Bpp;
         break;
 
     case IOCTL_VIDEO_RESET_DEVICE:
@@ -533,7 +622,7 @@ BOOLEAN HwVidStartIO( PVOID HwDevExt, PVIDEO_REQUEST_PACKET ReqPkt )
             break;
         }
 
-        if( VideoModes[pExt->CurrentModeNumber].Bpp == 8 ) {
+        if( pExt->CurrentBpp == 8 ) {
             BOXV_dac_set( pExt, clutBuffer->FirstEntry, clutBuffer->NumEntries,
                           clutBuffer->LookupTable );
         }

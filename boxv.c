@@ -135,6 +135,17 @@ int BOXV_detect( void *cx, unsigned long *vram_size )
         return( 0 );
 }
 
+/* Check whether the adapter accepts horizontal resolutions not divisible by 8. */
+int BOXV_anyx( void *cx )
+{
+    v_word  boxv_id;
+
+    vid_outw( cx, VBE_DISPI_IOPORT_INDEX, VBE_DISPI_INDEX_ID );
+    vid_outw( cx, VBE_DISPI_IOPORT_DATA, VBE_DISPI_ID_ANYX );
+    boxv_id = vid_inw( cx, VBE_DISPI_IOPORT_DATA );
+    return( boxv_id == VBE_DISPI_ID_ANYX );
+}
+
 /* Disable extended mode and place the hardware into a VGA compatible state.
  * Returns non-zero on failure.
  */
