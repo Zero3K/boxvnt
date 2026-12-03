@@ -97,10 +97,6 @@ static void DumpModes(const WCHAR *deviceName)
         mode.dmSize = sizeof(mode);
         if (!EnumDisplaySettingsW(deviceName, index, &mode))
             break;
-        if (index >= 64) {
-            fwprintf(stderr, L"  ...\n");
-            break;
-        }
         fwprintf(stderr, L"  %lux%lux%lu\n", mode.dmPelsWidth,
                  mode.dmPelsHeight, mode.dmBitsPerPel);
     }
