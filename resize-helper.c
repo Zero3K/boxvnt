@@ -12,6 +12,8 @@
 #define RESIZE_DRIVER_PATH L"\\\\.\\BoxVmmDev"
 #define RESIZE_REGISTRY_KEY L"SYSTEM\\CurrentControlSet\\Services\\vidmini\\Device0"
 #define RESIZE_POLL_MS 500
+#define AUTORUN_KEY L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"
+#define AUTORUN_VALUE L"BoxVResizeHelper"
 #define ENUM_REFRESH_MODES 0x00FFFFFF
 
 static BOOL IsSupportedBpp(unsigned long bpp)
@@ -154,12 +156,114 @@ static BOOL CompleteMode(BOXV_HOST_MODE *hostMode)
     return TRUE;
 }
 
-int wmain(void)
+static BOOL IsArg(const WCHAR *arg, const WCHAR *name)
+{
+    if (*arg == L'-' || *arg == L'/')
+        ++arg;
+    if (*arg == L'-')
+        ++arg;
+    return _wcsicmp(arg, name) == 0;
+}
+
+/* Starts this program again with the given argument and no console window. */
+static BOOL LaunchWithoutWindow(const WCHAR *argument)
+{
+    WCHAR path[MAX_PATH];
+    WCHAR commandLine[MAX_PATH + 32];
+    STARTUPINFOW startup;
+    PROCESS_INFORMATION process;
+    DWORD length = GetModuleFileNameW(NULL, path, MAX_PATH);
+
+    if (length == 0 || length >= MAX_PATH)
+        return FALSE;
+    _snwprintf(commandLine, sizeof(commandLine) / sizeof(WCHAR),
+               L"\"%s\" %s", path, argument);
+    commandLine[sizeof(commandLine) / sizeof(WCHAR) - 1] = 0;
+
+    ZeroMemory(&startup, sizeof(startup));
+    startup.cb = sizeof(startup);
+    if (!CreateProcessW(NULL, commandLine, NULL, NULL, FALSE, CREATE_NO_WINDOW,
+                        NULL, NULL, &startup, &process))
+        return FALSE;
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return TRUE;
+}
+
+static int InstallAutorun(void)
+{
+    WCHAR path[MAX_PATH];
+    WCHAR command[MAX_PATH + 32];
+    DWORD length = GetModuleFileNameW(NULL, path, MAX_PATH);
+    HKEY key;
+    LONG result;
+
+    if (length == 0 || length >= MAX_PATH) {
+        fwprintf(stderr, L"Cannot determine the program path.\n");
+        return 1;
+    }
+    _snwprintf(command, sizeof(command) / sizeof(WCHAR), L"\"%s\" --hidden", path);
+    command[sizeof(command) / sizeof(WCHAR) - 1] = 0;
+
+    result = RegCreateKeyExW(HKEY_LOCAL_MACHINE, AUTORUN_KEY, 0, NULL,
+                             REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, NULL,
+                             &key, NULL);
+    if (result == ERROR_SUCCESS) {
+        result = RegSetValueExW(key, AUTORUN_VALUE, 0, REG_SZ, (const BYTE *)command,
+                                (DWORD)((wcslen(command) + 1) * sizeof(WCHAR)));
+        RegCloseKey(key);
+    }
+    if (result != ERROR_SUCCESS) {
+        fwprintf(stderr, L"Cannot create the autorun entry (error %ld).\n", result);
+        return 1;
+    }
+    wprintf(L"Autorun entry installed.\n");
+
+    if (!LaunchWithoutWindow(L"--run")) {
+        fwprintf(stderr, L"Cannot relaunch without a window (error %lu).\n",
+                 GetLastError());
+        return 1;
+    }
+    return 0;
+}
+
+static int UninstallAutorun(void)
+{
+    HKEY key;
+    LONG result = RegOpenKeyExW(HKEY_LOCAL_MACHINE, AUTORUN_KEY, 0,
+                                KEY_SET_VALUE, &key);
+
+    if (result == ERROR_SUCCESS) {
+        result = RegDeleteValueW(key, AUTORUN_VALUE);
+        RegCloseKey(key);
+    }
+    if (result != ERROR_SUCCESS && result != ERROR_FILE_NOT_FOUND) {
+        fwprintf(stderr, L"Cannot remove the autorun entry (error %ld).\n", result);
+        return 1;
+    }
+    wprintf(L"Autorun entry removed.\n");
+    return 0;
+}
+
+int wmain(int argc, WCHAR **argv)
 {
     HANDLE device;
     BOXV_HOST_MODE lastMode;
     unsigned long generation = GetTickCount();
     BOOL haveLastMode = FALSE;
+
+    if (argc > 1) {
+        if (IsArg(argv[1], L"install"))
+            return InstallAutorun();
+        if (IsArg(argv[1], L"uninstall"))
+            return UninstallAutorun();
+        if (IsArg(argv[1], L"hidden"))
+            return LaunchWithoutWindow(L"--run") ? 0 : 1;
+        if (!IsArg(argv[1], L"run")) {
+            fwprintf(stderr, L"Usage: resize-helper [install | uninstall]\n");
+            return 1;
+        }
+    }
 
     device = CreateFileW(RESIZE_DRIVER_PATH, GENERIC_READ,
                          FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
