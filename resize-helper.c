@@ -19,29 +19,34 @@ static BOOL IsSupportedBpp(unsigned long bpp)
     return bpp == 8 || bpp == 15 || bpp == 16 || bpp == 24 || bpp == 32;
 }
 
-static BOOL PublishMode(const BOXV_HOST_MODE *hostMode, unsigned long generation)
+static BOOL GetPrimaryDevice(DISPLAY_DEVICEW *device)
+{
+    DWORD index;
+
+    for (index = 0; ; ++index) {
+        ZeroMemory(device, sizeof(*device));
+        device->cb = sizeof(*device);
+        if (!EnumDisplayDevicesW(NULL, index, device, 0))
+            return FALSE;
+        if (device->StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE)
+            return TRUE;
+    }
+}
+
+static BOOL WriteModeToKey(HKEY root, const WCHAR *path, const BOXV_RESIZE_MODE *mode)
 {
     HKEY key;
     LONG result;
-    BOXV_RESIZE_MODE mode;
 
-    mode.Magic = BOXV_RESIZE_MODE_MAGIC;
-    mode.Version = BOXV_RESIZE_MODE_VERSION;
-    mode.Width = hostMode->Width;
-    mode.Height = hostMode->Height;
-    mode.BitsPerPixel = hostMode->BitsPerPixel;
-    mode.Generation = generation;
-
-    result = RegCreateKeyExW(HKEY_LOCAL_MACHINE, RESIZE_REGISTRY_KEY, 0, NULL,
-                             REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, NULL,
-                             &key, NULL);
+    result = RegCreateKeyExW(root, path, 0, NULL, REG_OPTION_NON_VOLATILE,
+                             KEY_SET_VALUE, NULL, &key, NULL);
     if (result != ERROR_SUCCESS) {
         SetLastError((DWORD)result);
         return FALSE;
     }
 
     result = RegSetValueExW(key, BOXV_RESIZE_MODE_VALUE, 0, REG_BINARY,
-                            (const BYTE *)&mode, sizeof(mode));
+                            (const BYTE *)mode, sizeof(*mode));
     RegCloseKey(key);
     if (result != ERROR_SUCCESS) {
         SetLastError((DWORD)result);
@@ -50,20 +55,75 @@ static BOOL PublishMode(const BOXV_HOST_MODE *hostMode, unsigned long generation
     return TRUE;
 }
 
-static LONG ApplyMode(const BOXV_HOST_MODE *hostMode)
+/* The miniport reads the value through the video port, which resolves it to
+ * the adapter's own key (the DeviceKey reported by GDI). Publish to both that
+ * key and the Services\vidmini\Device0 path so either layout works.
+ */
+static BOOL PublishMode(const BOXV_HOST_MODE *hostMode, unsigned long generation)
+{
+    static const WCHAR machinePrefix[] = L"\\Registry\\Machine\\";
+    DISPLAY_DEVICEW device;
+    BOXV_RESIZE_MODE mode;
+    BOOL ok;
+
+    mode.Magic = BOXV_RESIZE_MODE_MAGIC;
+    mode.Version = BOXV_RESIZE_MODE_VERSION;
+    mode.Width = hostMode->Width;
+    mode.Height = hostMode->Height;
+    mode.BitsPerPixel = hostMode->BitsPerPixel;
+    mode.Generation = generation;
+
+    ok = WriteModeToKey(HKEY_LOCAL_MACHINE, RESIZE_REGISTRY_KEY, &mode);
+
+    if (GetPrimaryDevice(&device) &&
+        _wcsnicmp(device.DeviceKey, machinePrefix,
+                  sizeof(machinePrefix) / sizeof(WCHAR) - 1) == 0) {
+        if (WriteModeToKey(HKEY_LOCAL_MACHINE,
+                           device.DeviceKey + sizeof(machinePrefix) / sizeof(WCHAR) - 1,
+                           &mode))
+            ok = TRUE;
+    }
+    return ok;
+}
+
+static void DumpModes(const WCHAR *deviceName)
 {
     DEVMODEW mode;
-    DEVMODEW current;
+    DWORD index;
+
+    fwprintf(stderr, L"Modes currently offered by the driver:\n");
+    for (index = 0; ; ++index) {
+        ZeroMemory(&mode, sizeof(mode));
+        mode.dmSize = sizeof(mode);
+        if (!EnumDisplaySettingsW(deviceName, index, &mode))
+            break;
+        if (index >= 64) {
+            fwprintf(stderr, L"  ...\n");
+            break;
+        }
+        fwprintf(stderr, L"  %lux%lux%lu\n", mode.dmPelsWidth,
+                 mode.dmPelsHeight, mode.dmBitsPerPel);
+    }
+}
+
+static LONG ApplyMode(const BOXV_HOST_MODE *hostMode)
+{
+    DISPLAY_DEVICEW device;
+    DEVMODEW mode;
+    LONG result;
+    const WCHAR *deviceName = NULL;
+
+    if (GetPrimaryDevice(&device))
+        deviceName = device.DeviceName;
+
+    /* Force GDI to ask the miniport for its current mode list again. */
+    ZeroMemory(&mode, sizeof(mode));
+    mode.dmSize = sizeof(mode);
+    EnumDisplaySettingsW(deviceName, ENUM_REFRESH_MODES, &mode);
 
     ZeroMemory(&mode, sizeof(mode));
     mode.dmSize = sizeof(mode);
-
-    /* Force GDI to ask the miniport for its current mode list again. */
-    EnumDisplaySettingsW(NULL, ENUM_REFRESH_MODES, &mode);
-
-    ZeroMemory(&current, sizeof(current));
-    current.dmSize = sizeof(current);
-    if (!EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &current))
+    if (!EnumDisplaySettingsW(deviceName, ENUM_CURRENT_SETTINGS, &mode))
         return DISP_CHANGE_FAILED;
 
     mode.dmPelsWidth = hostMode->Width;
@@ -71,7 +131,13 @@ static LONG ApplyMode(const BOXV_HOST_MODE *hostMode)
     mode.dmBitsPerPel = hostMode->BitsPerPixel;
     mode.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT | DM_BITSPERPEL;
 
-    return ChangeDisplaySettingsExW(NULL, &mode, NULL, 0, NULL);
+    result = ChangeDisplaySettingsExW(deviceName, &mode, NULL,
+                                      CDS_UPDATEREGISTRY | CDS_NORESET, NULL);
+    if (result == DISP_CHANGE_SUCCESSFUL)
+        result = ChangeDisplaySettingsExW(NULL, NULL, NULL, 0, NULL);
+    if (result != DISP_CHANGE_SUCCESSFUL)
+        DumpModes(deviceName);
+    return result;
 }
 
 static BOOL CompleteMode(BOXV_HOST_MODE *hostMode)
