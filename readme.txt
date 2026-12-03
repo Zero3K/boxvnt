@@ -15,9 +15,10 @@ after Windows 7 are not supported by this bridge.
 
  Supported Windows Versions
 
- The miniport supports Windows NT x86 versions from the original NT 3.1 up to
-6.2 (Windows 8), and AMD64 versions from Windows XP/Server 2003 x64 up to 6.2
-(Windows 8). Windows XP and above ships with a VGA/VESA driver which provides
+ The miniport targets Windows NT x86 versions from the original NT 3.1 through
+Windows 7, and AMD64 versions from Windows XP/Server 2003 x64 through Windows 7.
+Windows 8 and later do not support XPDM display drivers. Windows XP and above
+ships with a VGA/VESA driver which provides
 similar functionality, but blocks power management (hibernation).
 
 
@@ -32,6 +33,13 @@ for Windows NT 3.x and vidmini.inf for Windows NT 4 and later versions.
 installation media is required and should be copied to the directory which
 contains the INF file. For Windows NT 4.0 and later, framebuf.dll
 is already preinstalled on the system.
+
+ Windows Vista and Windows 7 use the INF's XPDM feature score. Use the updated
+INF when reinstalling; an older package may already be cached in the driver
+store. This source tree does not include a signed catalog or signed driver.
+For normal installation on 64-bit Windows Vista and Windows 7, build the x64
+driver and prepare and sign the driver package using a certificate trusted by
+the target system. A feature score does not bypass driver-signing requirements.
 
 
  Implementation Overview

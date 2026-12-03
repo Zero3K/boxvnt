@@ -19,7 +19,7 @@ vidmini.Display   = 11  ; system32
 ;
 
 [Manufacturer]
-%BOXV% = BOXV.Mfg,NTx86,NTamd64
+%BOXV% = BOXV.Mfg,NTx86,NTamd64,NTx86.6.0,NTamd64.6.0
 
 [BOXV.Mfg]
 %BOXV% SVGA = vidmini, PCI\VEN_80EE&DEV_BEEF
@@ -30,12 +30,22 @@ vidmini.Display   = 11  ; system32
 [BOXV.Mfg.NTamd64]
 %BOXV% SVGA = vidmini, PCI\VEN_80EE&DEV_BEEF
 
+[BOXV.Mfg.NTx86.6.0]
+%BOXV% SVGA = vidmini_vista, PCI\VEN_80EE&DEV_BEEF
+
+[BOXV.Mfg.NTamd64.6.0]
+%BOXV% SVGA = vidmini_vista, PCI\VEN_80EE&DEV_BEEF
+
 
 ;
 ; General installation section
 ;
 
 [vidmini]
+CopyFiles = vidmini.Miniport, vidmini.Display
+
+[vidmini_vista]
+FeatureScore = FC
 CopyFiles = vidmini.Miniport, vidmini.Display
 
 ;
@@ -55,6 +65,9 @@ boxvideo.sys,,,0x100
 ;
 
 [vidmini.Services]
+AddService = vidmini, 0x00000002, vidmini_Service_Inst, vidmini_EventLog_Inst
+
+[vidmini_vista.Services]
 AddService = vidmini, 0x00000002, vidmini_Service_Inst, vidmini_EventLog_Inst
 
 [vidmini_Service_Inst]
@@ -78,6 +91,9 @@ HKR,,TypesSupported,0x00010001,7
 
 [vidmini.SoftwareSettings]
 AddReg = vidmini_SoftwareDeviceSettings                                                                                     
+
+[vidmini_vista.SoftwareSettings]
+AddReg = vidmini_SoftwareDeviceSettings
 
 [vidmini_SoftwareDeviceSettings]
 HKR,, InstalledDisplayDrivers, %REG_MULTI_SZ%, framebuf
