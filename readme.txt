@@ -6,18 +6,19 @@
 VirtualBox hypervisor. It may also work with bochs and qemu, but this has not
 been tested; small changes to the source code may be required.
 
- An optional resize bridge is provided for 32-bit Windows XP, Server 2003, and
-Windows 7. It receives VirtualBox VMMDev display-change requests without
-requiring Guest Additions, publishes the requested mode to this miniport, and
-asks Windows to change the display mode. Windows versions after Windows 7 and
-64-bit guests are not supported by this bridge.
+ An optional resize bridge is provided for 32-bit and 64-bit Windows XP,
+Server 2003, and Windows 7. It receives VirtualBox VMMDev display-change
+requests without requiring Guest Additions, publishes the requested mode to
+this miniport, and asks Windows to change the display mode. Windows versions
+after Windows 7 are not supported by this bridge.
 
 
  Supported Windows Versions
 
- The miniport supports all Windows NT x86 versions from the original NT 3.1
-up to 6.2 (Windows 7). Windows XP and above ships with a VGA/VESA driver which
-provides similar functionality, but blocks power management (hibernation).
+ The miniport supports Windows NT x86 versions from the original NT 3.1 up to
+6.2 (Windows 8), and AMD64 versions from Windows XP/Server 2003 x64 up to 6.2
+(Windows 8). Windows XP and above ships with a VGA/VESA driver which provides
+similar functionality, but blocks power management (hibernation).
 
 
  Installation
@@ -71,16 +72,17 @@ not advertise unrestricted horizontal widths. On VirtualBox versions without
 the any-width capability, widths must be divisible by 8 and therefore cannot
 always match the host window exactly.
 
- Build the VMMDev bridge from the WDK 7.1 x86 Build Environment by changing to
-`resize-driver` and running `build -cZ`. Build the user-mode helper with an x86
-Windows SDK/Visual C compiler, for example:
+ Build the VMMDev bridge from the WDK 7.1 Build Environment matching the target
+architecture (x86 or x64) by changing to `resize-driver` and running `build -cZ`.
+The x86 user-mode helper can be built with an x86 Windows SDK/Visual C compiler,
+for example:
 
 `cl /W4 /O2 resize-helper.c` (the required libraries are linked automatically)
 
  The VMMDev protocol and XPDM mode-list refresh behavior have not been tested
 on the supported guest versions in this environment. Validate installation,
-mode enumeration, and live resizing in an XP, Server 2003, or Windows 7 x86 VM
-before relying on the bridge.
+mode enumeration, and live resizing in x86 and x64 XP, Server 2003, or Windows
+7 VMs before relying on the bridge.
 
  Please refer to the Windows NT DDK for documentation on the video miniport
 interface.
@@ -89,9 +91,9 @@ interface.
  Building
 
  The miniport is designed to be built with the Windows Driver Kit (WDK)
-version 7.1.0. Open the WDK 7.1 x86 Build Environment, change to the source
-directory, and run `build -cZ`. The driver is written for x86 and the resulting
-`boxvideo.sys` is placed in the WDK object directory.
+version 7.1.0. Open the WDK 7.1 Build Environment matching the target
+architecture (x86 or x64), change to the source directory, and run `build -cZ`.
+The resulting `boxvideo.sys` is placed in the WDK object directory.
 
 
  Licensing
