@@ -118,11 +118,13 @@ static void vmpValidateMode( PVIDEOMP_MODE Mode, ULONG FramebufLen )
 }
 
 static VP_STATUS vmpReadResizeModeCallback( PVOID HwDevExt, PVOID Context,
-                                            ULONG ValueLength, PVOID ValueData )
+                                            PWSTR ValueName, PVOID ValueData,
+                                            ULONG ValueLength )
 {
     BOXV_RESIZE_MODE  *resizeMode = Context;
 
     UNREFERENCED_PARAMETER( HwDevExt );
+    UNREFERENCED_PARAMETER( ValueName );
 
     if( ValueLength != sizeof( BOXV_RESIZE_MODE ) )
         return( ERROR_INVALID_PARAMETER );
