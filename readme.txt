@@ -52,6 +52,9 @@ the video adapter's resources. Install `resize-driver\vmmdev.inf` and its
 driver, then build and run the helper in the interactive desktop session with
 administrative rights. The helper needs permission to write the `vidmini`
 service's `Device0` registry key. Keep it running while using the VM.
+ Run `resize-helper.exe install` (as administrator) to add an autorun entry that
+starts it with no window at logon and to relaunch it immediately with no window;
+`resize-helper.exe uninstall` removes the entry.
 
  Install the driver on the real PCI device, not on a manually added or root-enumerated
 device. In Device Manager, find the device with hardware ID PCI\VEN_80EE&DEV_CAFE
