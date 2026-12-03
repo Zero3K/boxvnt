@@ -6,9 +6,12 @@ Provider=%Provider%
 DriverVer=12/02/2026,1.0.0.0
 
 [Manufacturer]
-%Provider%=Models,NTx86
+%Provider%=Models,NTx86,NTamd64
 
 [Models.NTx86]
+%DeviceDesc%=Install,PCI\VEN_80EE&DEV_CAFE
+
+[Models.NTamd64]
 %DeviceDesc%=Install,PCI\VEN_80EE&DEV_CAFE
 
 [DestinationDirs]
@@ -31,6 +34,9 @@ ErrorControl=1
 ServiceBinary=%12%\BoxVmmDev.sys
 
 [SourceDisksNames.x86]
+1=%DiskName%,,,
+
+[SourceDisksNames.amd64]
 1=%DiskName%,,,
 
 [SourceDisksFiles]

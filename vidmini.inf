@@ -19,9 +19,15 @@ vidmini.Display   = 11  ; system32
 ;
 
 [Manufacturer]
-%BOXV% = BOXV.Mfg
+%BOXV% = BOXV.Mfg,NTx86,NTamd64
 
 [BOXV.Mfg]
+%BOXV% SVGA = vidmini, PCI\VEN_80EE&DEV_BEEF
+
+[BOXV.Mfg.NTx86]
+%BOXV% SVGA = vidmini, PCI\VEN_80EE&DEV_BEEF
+
+[BOXV.Mfg.NTamd64]
 %BOXV% SVGA = vidmini, PCI\VEN_80EE&DEV_BEEF
 
 
@@ -83,6 +89,9 @@ HKR,, VgaCompatible,           %REG_DWORD%,    0
 ;
 
 [SourceDisksNames.x86]
+1 = %DiskId%,,,""
+
+[SourceDisksNames.amd64]
 1 = %DiskId%,,,""
 
 [SourceDisksFiles]
