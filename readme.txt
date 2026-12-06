@@ -58,12 +58,13 @@ is left to framebuf.dll, the default Windows NT framebuffer display driver.
 optional `resize-driver` VMMDev PnP driver, and `resize-helper.exe`. The VMMDev
 driver binds to the separate `PCI\VEN_80EE&DEV_CAFE` device; it does not claim
 the video adapter's resources. Install `resize-driver\vmmdev.inf` and its
-driver, then build and run the helper in the interactive desktop session with
-administrative rights. The helper needs permission to write the `vidmini`
-service's `Device0` registry key. Keep it running while using the VM.
- Run `resize-helper.exe install` (as administrator) to add an autorun entry that
-starts it with no window at logon and to relaunch it immediately with no window;
-`resize-helper.exe uninstall` removes the entry.
+driver, then install the helper as a service from an elevated command prompt:
+
+`resize-helper.exe install`
+
+The service starts automatically and polls the VMMDev device in the interactive
+desktop session. It needs permission to write the `vidmini` service's `Device0`
+registry key. `resize-helper.exe uninstall` stops and removes the service.
 
  Install the driver on the real PCI device, not on a manually added or root-enumerated
 device. In Device Manager, find the device with hardware ID PCI\VEN_80EE&DEV_CAFE
@@ -82,7 +83,7 @@ always match the host window exactly.
 
  Build the VMMDev bridge from the WDK 7.1 Build Environment matching the target
 architecture (x86 or x64) by changing to `resize-driver` and running `build -cZ`.
-The x86 user-mode helper can be built with an x86 Windows SDK/Visual C compiler,
+The x86 user-mode helper service can be built with an x86 Windows SDK/Visual C compiler,
 for example:
 
 `cl /W4 /O2 resize-helper.c` (the required libraries are linked automatically)

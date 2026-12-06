@@ -12,9 +12,12 @@
 #define RESIZE_DRIVER_PATH L"\\\\.\\BoxVmmDev"
 #define RESIZE_REGISTRY_KEY L"SYSTEM\\CurrentControlSet\\Services\\vidmini\\Device0"
 #define RESIZE_POLL_MS 500
-#define AUTORUN_KEY L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Run"
-#define AUTORUN_VALUE L"BoxVResizeHelper"
+#define RESIZE_SERVICE_NAME L"BoxVResize"
 #define ENUM_REFRESH_MODES 0x00FFFFFF
+
+static SERVICE_STATUS_HANDLE serviceHandle;
+static SERVICE_STATUS serviceStatus;
+static HANDLE stopEvent;
 
 static BOOL IsSupportedBpp(unsigned long bpp)
 {
@@ -165,105 +168,120 @@ static BOOL IsArg(const WCHAR *arg, const WCHAR *name)
     return _wcsicmp(arg, name) == 0;
 }
 
-/* Starts this program again with the given argument and no console window. */
-static BOOL LaunchWithoutWindow(const WCHAR *argument)
+static void SetServiceState(DWORD state, DWORD error)
 {
-    WCHAR path[MAX_PATH];
-    WCHAR commandLine[MAX_PATH + 32];
-    STARTUPINFOW startup;
-    PROCESS_INFORMATION process;
-    DWORD length = GetModuleFileNameW(NULL, path, MAX_PATH);
-
-    if (length == 0 || length >= MAX_PATH)
-        return FALSE;
-    _snwprintf(commandLine, sizeof(commandLine) / sizeof(WCHAR),
-               L"\"%s\" %s", path, argument);
-    commandLine[sizeof(commandLine) / sizeof(WCHAR) - 1] = 0;
-
-    ZeroMemory(&startup, sizeof(startup));
-    startup.cb = sizeof(startup);
-    if (!CreateProcessW(NULL, commandLine, NULL, NULL, FALSE, CREATE_NO_WINDOW,
-                        NULL, NULL, &startup, &process))
-        return FALSE;
-    CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
-    return TRUE;
+    serviceStatus.dwCurrentState = state;
+    serviceStatus.dwWin32ExitCode = error;
+    serviceStatus.dwControlsAccepted =
+        state == SERVICE_RUNNING ? SERVICE_ACCEPT_STOP : 0;
+    SetServiceStatus(serviceHandle, &serviceStatus);
 }
 
-static int InstallAutorun(void)
+static void WINAPI ServiceControl(DWORD control)
+{
+    if (control == SERVICE_CONTROL_STOP && stopEvent != NULL)
+        SetEvent(stopEvent);
+}
+
+static int InstallService(void)
 {
     WCHAR path[MAX_PATH];
     WCHAR command[MAX_PATH + 32];
     DWORD length = GetModuleFileNameW(NULL, path, MAX_PATH);
-    HKEY key;
-    LONG result;
+    SC_HANDLE manager;
+    SC_HANDLE service;
 
     if (length == 0 || length >= MAX_PATH) {
         fwprintf(stderr, L"Cannot determine the program path.\n");
         return 1;
     }
-    _snwprintf(command, sizeof(command) / sizeof(WCHAR), L"\"%s\" --hidden", path);
+    _snwprintf(command, sizeof(command) / sizeof(WCHAR), L"\"%s\" --service", path);
     command[sizeof(command) / sizeof(WCHAR) - 1] = 0;
 
-    result = RegCreateKeyExW(HKEY_LOCAL_MACHINE, AUTORUN_KEY, 0, NULL,
-                             REG_OPTION_NON_VOLATILE, KEY_SET_VALUE, NULL,
-                             &key, NULL);
-    if (result == ERROR_SUCCESS) {
-        result = RegSetValueExW(key, AUTORUN_VALUE, 0, REG_SZ, (const BYTE *)command,
-                                (DWORD)((wcslen(command) + 1) * sizeof(WCHAR)));
-        RegCloseKey(key);
-    }
-    if (result != ERROR_SUCCESS) {
-        fwprintf(stderr, L"Cannot create the autorun entry (error %ld).\n", result);
-        return 1;
-    }
-    wprintf(L"Autorun entry installed.\n");
-
-    if (!LaunchWithoutWindow(L"--run")) {
-        fwprintf(stderr, L"Cannot relaunch without a window (error %lu).\n",
+    manager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CREATE_SERVICE);
+    if (manager == NULL) {
+        fwprintf(stderr, L"Cannot open the service manager (error %lu).\n",
                  GetLastError());
         return 1;
     }
-    return 0;
-}
-
-static int UninstallAutorun(void)
-{
-    HKEY key;
-    LONG result = RegOpenKeyExW(HKEY_LOCAL_MACHINE, AUTORUN_KEY, 0,
-                                KEY_SET_VALUE, &key);
-
-    if (result == ERROR_SUCCESS) {
-        result = RegDeleteValueW(key, AUTORUN_VALUE);
-        RegCloseKey(key);
-    }
-    if (result != ERROR_SUCCESS && result != ERROR_FILE_NOT_FOUND) {
-        fwprintf(stderr, L"Cannot remove the autorun entry (error %ld).\n", result);
+    service = CreateServiceW(manager, RESIZE_SERVICE_NAME, RESIZE_SERVICE_NAME,
+                             SERVICE_START | SERVICE_STOP | DELETE,
+                             SERVICE_WIN32_OWN_PROCESS | SERVICE_INTERACTIVE_PROCESS,
+                             SERVICE_AUTO_START, SERVICE_ERROR_NORMAL, command,
+                             NULL, NULL, NULL, NULL, NULL);
+    if (service == NULL && GetLastError() == ERROR_SERVICE_EXISTS)
+        service = OpenServiceW(manager, RESIZE_SERVICE_NAME,
+                               SERVICE_START | SERVICE_STOP | DELETE);
+    if (service == NULL) {
+        fwprintf(stderr, L"Cannot create the resize service (error %lu).\n",
+                 GetLastError());
+        CloseServiceHandle(manager);
         return 1;
     }
-    wprintf(L"Autorun entry removed.\n");
+    if (!StartServiceW(service, 0, NULL) &&
+        GetLastError() != ERROR_SERVICE_ALREADY_RUNNING) {
+        fwprintf(stderr, L"Cannot start the resize service (error %lu).\n",
+                 GetLastError());
+        CloseServiceHandle(service);
+        CloseServiceHandle(manager);
+        return 1;
+    }
+    CloseServiceHandle(service);
+    CloseServiceHandle(manager);
+    wprintf(L"Resize service installed and started.\n");
     return 0;
 }
 
-int wmain(int argc, WCHAR **argv)
+static int UninstallService(void)
+{
+    SC_HANDLE manager = OpenSCManagerW(NULL, NULL, SC_MANAGER_CONNECT);
+    SC_HANDLE service;
+    SERVICE_STATUS status;
+
+    if (manager == NULL) {
+        fwprintf(stderr, L"Cannot open the service manager (error %lu).\n",
+                 GetLastError());
+        return 1;
+    }
+    service = OpenServiceW(manager, RESIZE_SERVICE_NAME, SERVICE_STOP | DELETE);
+    if (service == NULL && GetLastError() == ERROR_SERVICE_DOES_NOT_EXIST) {
+        CloseServiceHandle(manager);
+        wprintf(L"Resize service is not installed.\n");
+        return 0;
+    }
+    if (service == NULL) {
+        fwprintf(stderr, L"Cannot open the resize service (error %lu).\n",
+                 GetLastError());
+        CloseServiceHandle(manager);
+        return 1;
+    }
+    if (!ControlService(service, SERVICE_CONTROL_STOP, &status) &&
+        GetLastError() != ERROR_SERVICE_NOT_ACTIVE) {
+        fwprintf(stderr, L"Cannot stop the resize service (error %lu).\n",
+                 GetLastError());
+        CloseServiceHandle(service);
+        CloseServiceHandle(manager);
+        return 1;
+    }
+    if (!DeleteService(service)) {
+        fwprintf(stderr, L"Cannot remove the resize service (error %lu).\n",
+                 GetLastError());
+        CloseServiceHandle(service);
+        CloseServiceHandle(manager);
+        return 1;
+    }
+    CloseServiceHandle(service);
+    CloseServiceHandle(manager);
+    wprintf(L"Resize service removed.\n");
+    return 0;
+}
+
+static void RunResizeLoop(void)
 {
     HANDLE device;
     BOXV_HOST_MODE lastMode;
     unsigned long generation = GetTickCount();
     BOOL haveLastMode = FALSE;
-
-    if (argc > 1) {
-        if (IsArg(argv[1], L"install"))
-            return InstallAutorun();
-        if (IsArg(argv[1], L"uninstall"))
-            return UninstallAutorun();
-        if (IsArg(argv[1], L"hidden"))
-            return LaunchWithoutWindow(L"--run") ? 0 : 1;
-        if (!IsArg(argv[1], L"run")) {
-            fwprintf(stderr, L"Usage: resize-helper [install | uninstall]\n");
-            return 1;
-        }
-    }
 
     device = CreateFileW(RESIZE_DRIVER_PATH, GENERIC_READ,
                          FILE_SHARE_READ | FILE_SHARE_WRITE, NULL,
@@ -271,11 +289,10 @@ int wmain(int argc, WCHAR **argv)
     if (device == INVALID_HANDLE_VALUE) {
         fwprintf(stderr, L"Cannot open the VMMDev resize driver (error %lu).\n",
                  GetLastError());
-        return 1;
+        return;
     }
 
-    wprintf(L"Polling VirtualBox display-change requests. Keep this program "
-            L"running in the interactive desktop session.\n");
+    wprintf(L"Polling VirtualBox display-change requests.\n");
 
     for (;;) {
         BOXV_HOST_MODE hostMode;
@@ -319,6 +336,56 @@ int wmain(int argc, WCHAR **argv)
             fwprintf(stderr, L"VMMDev query failed (error %lu).\n", GetLastError());
         }
 
-        Sleep(RESIZE_POLL_MS);
+        if (WaitForSingleObject(stopEvent, RESIZE_POLL_MS) != WAIT_TIMEOUT)
+            break;
     }
+    CloseHandle(device);
+}
+
+static void WINAPI ServiceMain(DWORD argc, WCHAR **argv)
+{
+    UNREFERENCED_PARAMETER(argc);
+    UNREFERENCED_PARAMETER(argv);
+    serviceHandle = RegisterServiceCtrlHandlerW(RESIZE_SERVICE_NAME,
+                                                ServiceControl);
+    if (serviceHandle == NULL)
+        return;
+    ZeroMemory(&serviceStatus, sizeof(serviceStatus));
+    serviceStatus.dwServiceType = SERVICE_WIN32_OWN_PROCESS;
+    SetServiceState(SERVICE_START_PENDING, NO_ERROR);
+    stopEvent = CreateEventW(NULL, TRUE, FALSE, NULL);
+    if (stopEvent == NULL) {
+        SetServiceState(SERVICE_STOPPED, GetLastError());
+        return;
+    }
+    SetServiceState(SERVICE_RUNNING, NO_ERROR);
+    RunResizeLoop();
+    CloseHandle(stopEvent);
+    stopEvent = NULL;
+    SetServiceState(SERVICE_STOPPED, NO_ERROR);
+}
+
+int wmain(int argc, WCHAR **argv)
+{
+    SERVICE_TABLE_ENTRYW table[] = {
+        { RESIZE_SERVICE_NAME, ServiceMain },
+        { NULL, NULL }
+    };
+
+    if (argc > 1) {
+        if (IsArg(argv[1], L"install"))
+            return InstallService();
+        if (IsArg(argv[1], L"uninstall"))
+            return UninstallService();
+        if (!IsArg(argv[1], L"service")) {
+            fwprintf(stderr, L"Usage: resize-helper [install | uninstall]\n");
+            return 1;
+        }
+    }
+    if (!StartServiceCtrlDispatcherW(table)) {
+        fwprintf(stderr, L"Cannot connect to the service controller (error %lu).\n",
+                 GetLastError());
+        return 1;
+    }
+    return 0;
 }
